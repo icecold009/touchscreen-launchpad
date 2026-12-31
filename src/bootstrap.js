@@ -1,4 +1,4 @@
-import { initLaunchpad } from "../app.js?version=77";
+import { initLaunchpad } from "../app.js?version=78";
 
 function reportBootstrapFailure(error, documentRef = document, consoleRef = console) {
   const statusMessage = documentRef.querySelector("#status");

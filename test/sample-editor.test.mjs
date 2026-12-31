@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  bindSampleEditorControls,
   createPlaybackPlan,
   createReversedBuffer,
   createWaveformPeaks,
@@ -40,4 +41,67 @@ test("waveform peaks and reverse-buffer helper are deterministic", () => {
     fadeOut: 1,
     normalize: true,
   });
+});
+
+
+test("sample editor bindings preserve event mapping, order, and single callbacks", () => {
+  const registrations = [];
+  const calls = [];
+  class Control extends EventTarget {
+    constructor(name) {
+      super();
+      this.name = name;
+    }
+    addEventListener(type, callback, options) {
+      registrations.push([this.name, type]);
+      super.addEventListener(type, callback, options);
+    }
+  }
+  const file = new Control("file");
+  const previewNames = [
+    "start", "end", "loopStart", "loopEnd", "reverse", "zoom", "fadeIn", "fadeOut",
+    "normalize", "pitch", "stretch", "pan", "filterType", "filterFrequency",
+    "delaySend", "reverbSend", "attack", "release",
+  ];
+  const previews = previewNames.map((name) => new Control(name));
+  const regions = previews.slice(0, 5);
+  const count = new Control("count");
+  const create = new Control("create");
+  const clear = new Control("clear");
+  const record = (name) => (event) => calls.push([name, event.target.name, event.type, event.bubbles]);
+  bindSampleEditorControls({
+    sampleFileInput: file,
+    previewInputs: previews,
+    regionInputs: regions,
+    sliceCountInput: count,
+    createSlicesButton: create,
+    clearSlicesButton: clear,
+    onFileChange: record("file"),
+    onPreviewInput: record("preview"),
+    onRegionChange: record("region"),
+    onSliceCountInput: record("count"),
+    onCreateSlices: record("create"),
+    onClearSlices: record("clear"),
+  });
+  assert.deepEqual(registrations, [
+    ["file", "change"],
+    ...previewNames.map((name) => [name, "input"]),
+    ...previewNames.slice(0, 5).map((name) => [name, "change"]),
+    ["count", "input"], ["create", "click"], ["clear", "click"],
+  ]);
+  for (const control of [file, ...previews, count, create, clear]) {
+    for (const type of ["input", "change", "click"]) {
+      control.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+  }
+  assert.deepEqual(calls, [
+    ["file", "file", "change", true],
+    ...previewNames.flatMap((name, index) => [
+      ["preview", name, "input", true],
+      ...(index < 5 ? [["region", name, "change", true]] : []),
+    ]),
+    ["count", "count", "input", true],
+    ["create", "create", "click", true],
+    ["clear", "clear", "click", true],
+  ]);
 });
