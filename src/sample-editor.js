@@ -117,3 +117,25 @@ export function createReversedBuffer(audioContext, buffer) {
   }
   return reversed;
 }
+
+export function bindSampleEditorControls({
+  sampleFileInput,
+  previewInputs,
+  regionInputs,
+  sliceCountInput,
+  createSlicesButton,
+  clearSlicesButton,
+  onFileChange,
+  onPreviewInput,
+  onRegionChange,
+  onSliceCountInput,
+  onCreateSlices,
+  onClearSlices,
+}) {
+  sampleFileInput.addEventListener("change", onFileChange);
+  previewInputs.forEach((input) => input.addEventListener("input", onPreviewInput));
+  regionInputs.forEach((input) => input.addEventListener("change", onRegionChange));
+  sliceCountInput.addEventListener("input", onSliceCountInput);
+  createSlicesButton.addEventListener("click", onCreateSlices);
+  clearSlicesButton.addEventListener("click", onClearSlices);
+}

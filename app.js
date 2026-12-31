@@ -1,28 +1,28 @@
 const PAD_COUNT = 16;
 const KIT_COUNT = 5;
-import { createHistory } from "./src/history.js?version=77";
-import { createInputAdapter } from "./src/input-adapter.js?version=77";
-import { createDefaultPad, normalizeKitRecord, normalizePadDefinition, normalizeSampleRecord } from "./src/migrations.js?version=77";
-import { createPointerState } from "./src/pointer-state.js?version=77";
-import { createIndexedDbStore } from "./src/storage/indexed-db.js?version=77";
-import { createLocalSettings } from "./src/storage/local-settings.js?version=77";
-import { downloadBlob as triggerBlobDownload, downloadText as triggerTextDownload } from "./src/download.js?version=77";
-import { getNextQuantizedTime } from "./src/transport.js?version=77";
-import { createRecordingSession, createTakeRecord, formatRecordingTime, isValidTakeRecord, normalizeTakeRecord } from "./src/recording.js?version=77";
-import { createPlaybackPlan, createReversedBuffer, drawWaveform, getBufferPeak, normalizeSampleProcessing, normalizeSampleRegion } from "./src/sample-editor.js?version=77";
-import { getCountInBeatCount, getGroupPeers, getRepeatIntervalMs, normalizePerformanceSettings, shouldReleaseOnPointer } from "./src/performance-engine.js?version=77";
-import { createPattern, getStepEvents, normalizePattern, toggleStep, updateStep } from "./src/sequencer.js?version=77";
-import { createClockedSequencerRunner } from "./src/clocked-sequencer.js?version=77";
-import { createMidiClockMessage, createMidiClockTracker, createMidiControllerMessage, createMidiLearnState, createMidiNoteMessage, getMidiControllerValue, getMidiMappingConflicts, getPadIndexForMidiNote, normalizeMidiConfig, normalizeMidiControllerMapping, normalizeMidiMapping, parseMidiMessage } from "./src/midi.js?version=77";
-import { createMidiFile } from "./src/midi-file.js?version=77";
-import { createImpulseResponse, detectPeak, normalizeEffectSends, normalizeMasterEffects } from "./src/effects.js?version=77";
-import { createVoiceRegistry } from "./src/voice-registry.js?version=77";
-import { describeAudioState, hasLiveMediaTracks, normalizeAudioContextState } from "./src/audio-lifecycle.js?version=77";
-import { MAX_SLICE_COUNT, createEvenSlices, normalizeSliceDefinitions, updateSliceDefinition } from "./src/slices.js?version=77";
-import { normalizeSampleLibraryMetadata, filterSampleRecords, getOrphanSampleIds, getSampleUsage, createBatchAssignments } from "./src/sample-library.js?version=77";
-import { createPerformanceEvents, createPerformanceLog, checksumBytes, estimateRenderBytes, isRenderWithinGuardrails, normalizeRenderOptions } from "./src/performance-export.js?version=77";
-import { createArrangement, formatSceneChain, getNextChainPosition, getSceneName, normalizeArrangement, normalizeSceneId, parseSceneChain, shouldLaunchAtStep } from "./src/arrangement.js?version=77";
-import { encodePcmWav } from "./src/wav.js?version=77";
+import { createHistory } from "./src/history.js?version=78";
+import { createInputAdapter } from "./src/input-adapter.js?version=78";
+import { createDefaultPad, normalizeKitRecord, normalizePadDefinition, normalizeSampleRecord } from "./src/migrations.js?version=78";
+import { createPointerState } from "./src/pointer-state.js?version=78";
+import { createIndexedDbStore } from "./src/storage/indexed-db.js?version=78";
+import { createLocalSettings } from "./src/storage/local-settings.js?version=78";
+import { downloadBlob as triggerBlobDownload, downloadText as triggerTextDownload } from "./src/download.js?version=78";
+import { getNextQuantizedTime } from "./src/transport.js?version=78";
+import { createRecordingSession, createTakeRecord, formatRecordingTime, isValidTakeRecord, normalizeTakeRecord } from "./src/recording.js?version=78";
+import { bindSampleEditorControls, createPlaybackPlan, createReversedBuffer, drawWaveform, getBufferPeak, normalizeSampleProcessing, normalizeSampleRegion } from "./src/sample-editor.js?version=78";
+import { getCountInBeatCount, getGroupPeers, getRepeatIntervalMs, normalizePerformanceSettings, shouldReleaseOnPointer } from "./src/performance-engine.js?version=78";
+import { createPattern, getStepEvents, normalizePattern, toggleStep, updateStep } from "./src/sequencer.js?version=78";
+import { createClockedSequencerRunner } from "./src/clocked-sequencer.js?version=78";
+import { createMidiClockMessage, createMidiClockTracker, createMidiControllerMessage, createMidiLearnState, createMidiNoteMessage, getMidiControllerValue, getMidiMappingConflicts, getPadIndexForMidiNote, normalizeMidiConfig, normalizeMidiControllerMapping, normalizeMidiMapping, parseMidiMessage } from "./src/midi.js?version=78";
+import { createMidiFile } from "./src/midi-file.js?version=78";
+import { createImpulseResponse, detectPeak, normalizeEffectSends, normalizeMasterEffects } from "./src/effects.js?version=78";
+import { createVoiceRegistry } from "./src/voice-registry.js?version=78";
+import { describeAudioState, hasLiveMediaTracks, normalizeAudioContextState } from "./src/audio-lifecycle.js?version=78";
+import { MAX_SLICE_COUNT, createEvenSlices, normalizeSliceDefinitions, updateSliceDefinition } from "./src/slices.js?version=78";
+import { normalizeSampleLibraryMetadata, filterSampleRecords, getOrphanSampleIds, getSampleUsage, createBatchAssignments } from "./src/sample-library.js?version=78";
+import { createPerformanceEvents, createPerformanceLog, checksumBytes, estimateRenderBytes, isRenderWithinGuardrails, normalizeRenderOptions } from "./src/performance-export.js?version=78";
+import { createArrangement, formatSceneChain, getNextChainPosition, getSceneName, normalizeArrangement, normalizeSceneId, parseSceneChain, shouldLaunchAtStep } from "./src/arrangement.js?version=78";
+import { encodePcmWav } from "./src/wav.js?version=78";
 
 const MAX_LAYOUT_BYTES = 256 * 1024;
 const MAX_SAMPLE_BYTES = 50 * 1024 * 1024;
@@ -4513,32 +4513,39 @@ function bindEvents() {
   clearSampleButton.addEventListener("click", clearSelectedSample);
   padEditor.addEventListener("input", markEditorDirty);
   padEditor.addEventListener("change", markEditorDirty);
-  sampleFileInput.addEventListener("change", () => {
-    draftSampleCleared = false;
-    draftSampleId = null;
-    draftSliceId = null;
-    updateSampleName();
-    renderSliceEditor(null);
-    markEditorDirty();
-  });
-  [sampleStartInput, sampleEndInput, sampleLoopStartInput, sampleLoopEndInput, sampleReverseInput, sampleZoomInput, sampleFadeInInput, sampleFadeOutInput, sampleNormalizeInput, pitchInput, stretchInput, panInput, filterTypeInput, filterFrequencyInput, padDelaySendInput, padReverbSendInput, attackInput, releaseInput]
-    .forEach((input) => input.addEventListener("input", updateSampleEditorLabels));
-  [sampleStartInput, sampleEndInput, sampleLoopStartInput, sampleLoopEndInput, sampleReverseInput].forEach((input) => input.addEventListener("change", () => {
-    draftSliceId = null;
-    renderSliceEditor(getEditorSample());
-  }));
-  sliceCountInput.addEventListener("input", () => {
-    sliceCountValue.textContent = `${sliceCountInput.value}/${MAX_SLICE_COUNT}`;
-  });
-  createSlicesButton.addEventListener("click", () => {
-    const sample = getEditorSample();
-    if (!sample) return;
-    void persistSampleSlices(sample, createEvenSlices(sliceCountInput.value), `${sample.name} split into ${sliceCountInput.value} slices.`);
-  });
-  clearSlicesButton.addEventListener("click", () => {
-    const sample = getEditorSample();
-    if (!sample) return;
-    void persistSampleSlices(sample, [], `${sample.name} slice markers cleared.`);
+  bindSampleEditorControls({
+    sampleFileInput,
+    previewInputs: [sampleStartInput, sampleEndInput, sampleLoopStartInput, sampleLoopEndInput, sampleReverseInput, sampleZoomInput, sampleFadeInInput, sampleFadeOutInput, sampleNormalizeInput, pitchInput, stretchInput, panInput, filterTypeInput, filterFrequencyInput, padDelaySendInput, padReverbSendInput, attackInput, releaseInput],
+    regionInputs: [sampleStartInput, sampleEndInput, sampleLoopStartInput, sampleLoopEndInput, sampleReverseInput],
+    sliceCountInput,
+    createSlicesButton,
+    clearSlicesButton,
+    onFileChange: () => {
+      draftSampleCleared = false;
+      draftSampleId = null;
+      draftSliceId = null;
+      updateSampleName();
+      renderSliceEditor(null);
+      markEditorDirty();
+    },
+    onPreviewInput: updateSampleEditorLabels,
+    onRegionChange: () => {
+      draftSliceId = null;
+      renderSliceEditor(getEditorSample());
+    },
+    onSliceCountInput: () => {
+      sliceCountValue.textContent = `${sliceCountInput.value}/${MAX_SLICE_COUNT}`;
+    },
+    onCreateSlices: () => {
+      const sample = getEditorSample();
+      if (!sample) return;
+      void persistSampleSlices(sample, createEvenSlices(sliceCountInput.value), `${sample.name} split into ${sliceCountInput.value} slices.`);
+    },
+    onClearSlices: () => {
+      const sample = getEditorSample();
+      if (!sample) return;
+      void persistSampleSlices(sample, [], `${sample.name} slice markers cleared.`);
+    },
   });
   padVolumeInput.addEventListener("input", updatePadVolumeLabel);
   masterVolumeInput.addEventListener("input", updateMasterVolume);
@@ -4774,7 +4781,7 @@ async function registerServiceWorker() {
 
   try {
     const hadController = Boolean(navigator.serviceWorker.controller);
-    const registration = await navigator.serviceWorker.register("./sw.js?version=77");
+    const registration = await navigator.serviceWorker.register("./sw.js?version=78");
     const installingWorker = registration.installing;
 
     if (hadController) {
