@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -55,4 +56,104 @@ test("Pages validates and stages the same module graph that local checks exercis
   assert.match(pagesWorkflow, /actions\/configure-pages@[0-9a-f]{40}/);
   assert.match(pagesWorkflow, /actions\/upload-pages-artifact@[0-9a-f]{40}/);
   assert.match(pagesWorkflow, /actions\/deploy-pages@[0-9a-f]{40}/);
+});
+
+
+const siteUrl = new URL("https://launchpad.test/project/");
+
+function cacheKey(url) {
+  const key = new URL(url);
+  key.hash = "";
+  return key.href;
+}
+
+function moduleReferences(source, importer) {
+  const staticReferences = [...source.matchAll(/\b(?:import|export)\s+(?:[^"';\x60]*?\s+from\s*)?["']([^"']+)["']/g)]
+    .map((match) => match[1]);
+  const dynamicCalls = [...source.matchAll(/\bimport\s*\(/g)];
+  const dynamicReferences = [...source.matchAll(/\bimport\s*\(\s*(["'])([^"']+)\1\s*\)/g)]
+    .map((match) => match[2]);
+  assert.equal(dynamicReferences.length, dynamicCalls.length, "Nonliteral or unsupported dynamic import in " + importer);
+  return [...staticReferences, ...dynamicReferences];
+}
+
+function walkModuleUrls(entries, readSource) {
+  const visited = new Map();
+
+  function visit(reference, importer) {
+    const url = new URL(reference, importer);
+    assert.ok(url.origin === siteUrl.origin && url.pathname.startsWith(siteUrl.pathname),
+      "Module escapes the site root: " + url.href + " from " + importer);
+    if (visited.has(url.href)) return;
+    visited.set(url.href, String(importer));
+    for (const dependency of moduleReferences(readSource(url), url.href)) {
+      assert.match(dependency, /^(?:\.{1,2}\/|\/|https?:\/\/)/, "Unsupported module reference from " + url.href);
+      visit(dependency, url);
+    }
+  }
+
+  for (const entry of entries) visit(entry, new URL("index.html", siteUrl));
+  return visited;
+}
+
+function missingCacheKeys(modules, cachedUrls) {
+  return [...modules].filter(([url]) => !cachedUrls.has(cacheKey(url)));
+}
+
+test("every reachable browser module URL is in the service worker precache", () => {
+  function attribute(attributes, name) {
+    return attributes.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*([\"'])(.*?)\\1", "i"))?.[2];
+  }
+
+  const moduleScripts = [...html.matchAll(/<script\b([^>]*)>/gi)]
+    .map((match) => match[1])
+    .filter((attributes) => attribute(attributes, "type")?.toLowerCase() === "module");
+  assert.ok(moduleScripts.length, "Expected an HTML module entrypoint");
+  const entries = moduleScripts.map((attributes) => {
+    const src = attribute(attributes, "src");
+    assert.ok(src, "Inline module scripts need an explicit graph entry");
+    return src;
+  });
+
+  const modules = walkModuleUrls(entries, (url) => {
+    const relativePath = decodeURIComponent(url.pathname.slice(siteUrl.pathname.length));
+    const file = path.resolve(root, relativePath);
+    const relative = path.relative(root, file);
+    assert.ok(!relative.startsWith("..") && !path.isAbsolute(relative), "Module path escapes the site root: " + url.href);
+    assert.ok(fs.existsSync(file), "Browser module does not exist: " + url.href);
+    return fs.readFileSync(file, "utf8");
+  });
+
+  const shell = serviceWorker.match(/\bconst\s+APP_SHELL\s*=\s*(\[[\s\S]*?\])\s*;/)?.[1];
+  assert.ok(shell, "Service worker must declare its APP_SHELL precache list");
+  const references = vm.runInNewContext(shell);
+  const workerUrl = new URL("sw.js", siteUrl);
+  const cachedUrls = new Set(Array.from(references, (reference) => cacheKey(new URL(reference, workerUrl))));
+  const missing = missingCacheKeys(modules, cachedUrls);
+  assert.deepEqual(missing, [], "Browser modules missing from the precache (URL and importer):\n" +
+    missing.map(([url, importer]) => url + " from " + importer).join("\n"));
+});
+
+test("module graph cache checks distinguish queries and resolve nested imports", () => {
+  const sources = new Map([
+    ["/project/src/entry.js", 'import "./shared.js?version=1"; import "./shared.js?version=2"; export * from "./nested/child.js";'],
+    ["/project/src/shared.js", ""],
+    ["/project/src/nested/child.js", 'import "../shared.js"; import("../entry.js");'],
+  ]);
+  const modules = walkModuleUrls(["src/entry.js"], (url) => {
+    assert.ok(sources.has(url.pathname), "Unexpected fixture module: " + url.href);
+    return sources.get(url.pathname);
+  });
+  const cached = new Set([
+    new URL("src/entry.js", siteUrl).href,
+    new URL("src/shared.js?version=1", siteUrl).href,
+    new URL("src/nested/child.js", siteUrl).href,
+  ]);
+  assert.deepEqual(missingCacheKeys(modules, cached), [[
+    new URL("src/shared.js?version=2", siteUrl).href,
+    new URL("src/entry.js", siteUrl).href,
+  ], [
+    new URL("src/shared.js", siteUrl).href,
+    new URL("src/nested/child.js", siteUrl).href,
+  ]]);
 });
