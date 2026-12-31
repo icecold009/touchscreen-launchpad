@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -68,11 +69,20 @@ function cacheKey(url) {
 }
 
 function moduleReferences(source, importer) {
-  const staticReferences = [...source.matchAll(/\b(?:import|export)\s+(?:[^"';\x60]*?\s+from\s*)?["']([^"']+)["']/g)]
-    .map((match) => match[1]);
-  const dynamicCalls = [...source.matchAll(/\bimport\s*\(/g)];
-  const dynamicReferences = [...source.matchAll(/\bimport\s*\(\s*(["'])([^"']+)\1\s*\)/g)]
-    .map((match) => match[2]);
+  // Parse static declarations without evaluating the browser module.
+  const parser = spawnSync(process.execPath, [
+    "--no-warnings", "--experimental-vm-modules", "--input-type=module", "-e",
+    'import { SourceTextModule } from "node:vm"; import { readFileSync } from "node:fs"; ' +
+      'process.stdout.write(JSON.stringify(new SourceTextModule(readFileSync(0, "utf8")).dependencySpecifiers));',
+  ], { input: source, encoding: "utf8" });
+  assert.equal(parser.status, 0, "Unable to parse browser module " + importer + ": " + parser.stderr);
+  const staticReferences = JSON.parse(parser.stdout);
+  const trivia = /(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*(?:\r?\n|$))*/.source;
+  const dynamicStart = new RegExp("\\bimport" + trivia + "\\(", "g");
+  const dynamicPattern = new RegExp("\\bimport" + trivia + "\\(" + trivia +
+    "([\"'])([^\"']+)\\1" + trivia + "\\)", "g");
+  const dynamicCalls = [...source.matchAll(dynamicStart)];
+  const dynamicReferences = [...source.matchAll(dynamicPattern)].map((match) => match[2]);
   assert.equal(dynamicReferences.length, dynamicCalls.length, "Nonliteral or unsupported dynamic import in " + importer);
   return [...staticReferences, ...dynamicReferences];
 }
@@ -156,4 +166,38 @@ test("module graph cache checks distinguish queries and resolve nested imports",
     new URL("src/shared.js", siteUrl).href,
     new URL("src/nested/child.js", siteUrl).href,
   ]]);
+});
+
+
+test("compact imports and re-exports retain their exact precache URLs", () => {
+  const sources = new Map([
+    ["/project/app.js", [
+      'import{createHistory as alternateHistory}from"./src/history.js?version=79";',
+      'export{createHistory}from"./src/history.js?version=80";',
+      'import"./src/side.js";',
+      'import/* gap */"./src/side.js?version=81";',
+      'export{createHistory as otherHistory}from/* gap */"./src/history.js?version=82";',
+      'import/* gap */("./src/side.js?version=83");',
+      'import{"createHistory" as stringHistory/* gap \' */}from"./src/history.js?version=84";',
+    ].join("\n")],
+    ["/project/src/history.js", ""],
+    ["/project/src/side.js", ""],
+  ]);
+  const modules = walkModuleUrls(["app.js"], (url) => {
+    assert.ok(sources.has(url.pathname), "Unexpected fixture module: " + url.href);
+    return sources.get(url.pathname);
+  });
+  const cached = new Set([
+    new URL("app.js", siteUrl).href,
+    new URL("src/history.js?version=78", siteUrl).href,
+    new URL("src/side.js", siteUrl).href,
+  ]);
+  assert.deepEqual(missingCacheKeys(modules, cached), [
+    [new URL("src/history.js?version=79", siteUrl).href, new URL("app.js", siteUrl).href],
+    [new URL("src/history.js?version=80", siteUrl).href, new URL("app.js", siteUrl).href],
+    [new URL("src/side.js?version=81", siteUrl).href, new URL("app.js", siteUrl).href],
+    [new URL("src/history.js?version=82", siteUrl).href, new URL("app.js", siteUrl).href],
+    [new URL("src/history.js?version=84", siteUrl).href, new URL("app.js", siteUrl).href],
+    [new URL("src/side.js?version=83", siteUrl).href, new URL("app.js", siteUrl).href],
+  ]);
 });
